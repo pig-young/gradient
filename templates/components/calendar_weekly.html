@@ -1,0 +1,149 @@
+{% macro hex_to_rgba(hex, alpha) %}
+    {%- set hex = hex.lstrip('#') -%}
+    {%- if hex|length == 6 -%}
+        rgba({{ hex[0:2]|int(base=16) }}, {{ hex[2:4]|int(base=16) }}, {{ hex[4:6]|int(base=16) }}, {{ alpha }})
+    {%- else -%}
+        {{ hex }}
+    {%- endif -%}
+{% endmacro %}
+
+{# Set today_str from backend or fallback to first week_days entry #}
+{% if week_days is not defined or week_days|length == 0 %}
+    {% set week_days = [] %}
+{% endif %}
+{% if today is not defined and week_days|length > 0 %}
+    {% set today_str = week_days[0].date %}
+{% elif today is defined %}
+    {% set today_str = today %}
+{% else %}
+    {% set today_str = '' %}
+{% endif %}
+
+{# Set selected_day to today if not defined #}
+{% if selected_day is not defined or not selected_day %}
+    {% set selected_day = week_days | selectattr('date', 'equalto', today_str) | list | first %}
+{% endif %}
+
+<style>
+.day-btn {
+    padding: 0.5rem 1rem;
+    border-radius: 8px;
+    border: 1px solid #e5e7eb;
+    background: white;
+    font-weight: 600;
+    color: #22223b;
+    transition: background 0.2s, color 0.2s;
+    margin-right: 0.5rem;
+}
+.day-btn.selected, .day-btn:hover {
+    background: #f3f4f6;
+    color: #7c3aed;
+    border-color: #7c3aed;
+}
+.assignment-block {
+    display: flex;
+    align-items: center;
+    border-radius: 12px;
+    padding: 1rem 1.25rem;
+    margin-bottom: 1rem;
+    font-weight: 500;
+    box-shadow: 0 2px 8px 0 rgba(0,0,0,0.03);
+    position: relative;
+}
+.assignment-block .dot {
+    font-size: 1.25rem;
+    margin-right: 0.75rem;
+}
+.assignment-block .assignment-name {
+    font-size: 1.1rem;
+    font-weight: 600;
+}
+.assignment-block .assignment-time {
+    margin-left: auto;
+    font-size: 0.95rem;
+    color: #6b7280;
+    font-weight: 400;
+}
+.project-label {
+    font-size: 0.75rem;
+    font-weight: 600;
+    display: inline-block;
+    padding: 2px 10px;
+    border-radius: 6px;
+    margin-top: 8px;
+    margin-bottom: 2px;
+    background: #f3f4f6;
+    color: #6366f1;
+    letter-spacing: 0.05em;
+}
+.hr-line {
+    border: none;
+    border-top: 1px solid #e5e7eb;
+    margin: 1.5rem 0;
+}
+</style>
+
+<div class="flex flex-col w-full max-w-lg bg-white rounded-lg shadow p-6">
+    <h2 class="text-3xl font-bold mb-4">Calendar</h2>
+    <div class="flex mb-6">
+        {% for day in week_days %}
+        <button class="day-btn {% if selected_day and day.date == selected_day.date %}selected{% endif %}" onclick="showDay('{{ day.date }}')">
+            <div class="text-xs">{{ day.short }}</div>
+            <div class="text-lg">{{ day.day }}</div>
+        </button>
+        {% endfor %}
+    </div>
+    <div class="flex-1 mt-2">
+        {% if selected_day and selected_day.items and selected_day.items|length > 0 %}
+            {# Group items by project if project info is available, else show as flat list #}
+            {% set items_by_project = {} %}
+            {% for item in selected_day.items %}
+                {% set project_id = item.project_id|string if item.project_id is defined else 'none' %}
+                {% if items_by_project[project_id] is not defined %}
+                    {% set _ = items_by_project.update({project_id: []}) %}
+                {% endif %}
+                {% set _ = items_by_project[project_id].append(item) %}
+            {% endfor %}
+            {% for project_id, items in items_by_project.items() %}
+                {% set project = (user_projects | selectattr('id', 'equalto', project_id) | list | first) if user_projects is defined else None %}
+                <div class="mb-6">
+                    {% if project %}
+                    <div class="flex items-center gap-2 mb-2">
+                        <span class="project-label" style="background: {{ project.color }}20; color: {{ project.color }};">
+                            {{ project.name|upper }}
+                        </span>
+                    </div>
+                    {% endif %}
+                    <ul class="space-y-4">
+                        {% for item in items %}
+                        <li>
+                            <div class="assignment-block" style="--bg-color: {{ item.color }}20; --text-color: {{ item.color }};">
+                                <span class="dot" style="color: {{ item.color }};">●</span>
+                                <span class="assignment-name">{{ item.name }}</span>
+                                <span class="assignment-time">
+                                    {% if item.type == 'activity' %}
+                                        {{ item.start_time[11:16] }} - {{ item.end_time[11:16] }}
+                                        {% if item.duration %} ({{ item.duration }}h){% endif %}
+                                    {% else %}
+                                        Due: {{ item.due_date[11:16] }}
+                                        {% if item.duration %} ({{ item.duration }}h){% endif %}
+                                    {% endif %}
+                                </span>
+                            </div>
+                        </li>
+                        {% endfor %}
+                    </ul>
+                </div>
+                {% if not loop.last %}<hr class="hr-line">{% endif %}
+            {% endfor %}
+        {% else %}
+            <div class="text-gray-400 text-center py-8">No events for this day.</div>
+        {% endif %}
+    </div>
+</div>
+
+<script>
+function showDay(date) {
+    window.location.search = '?date=' + date;
+}
+</script> 

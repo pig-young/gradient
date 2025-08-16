@@ -1,0 +1,125 @@
+<aside class="w-72 bg-white border-r flex flex-col justify-between">
+    <div>
+        <div class="flex items-center gap-2 px-6 py-6">
+            <span class="bg-gradient-to-r from-purple-500 to-pink-500 rounded-full w-6 h-6 flex items-center justify-center text-white font-bold">G</span>
+            <span class="font-bold text-lg text-gray-800">Gradient</span>
+        </div>
+        <div class="px-6">
+            <input type="text" placeholder="Search" class="w-full px-3 py-2 rounded border border-gray-200 mb-4 focus:outline-none focus:ring-2 focus:ring-purple-300">
+            <button onclick="showNewProjectModal()" class="w-full bg-gradient-to-r from-purple-500 to-pink-500 text-white py-2 rounded mb-6 font-semibold hover:from-purple-600 hover:to-pink-600 transition">+ New Project</button>
+        </div>
+        <div class="px-6">
+            <h2 class="text-xs text-gray-400 font-semibold mb-2 tracking-widest">PROJECTS</h2>
+            <nav class="flex flex-col gap-2">
+                <a href="/" class="flex items-center gap-2 px-3 py-2 rounded {% if request.path == '/' %}bg-purple-100 text-purple-700 font-semibold{% else %}hover:bg-gray-100{% endif %}">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0h6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                    Home
+                </a>
+                {% if current_user and current_user.projects %}
+                    {% for project in current_user.projects %}
+                    <a href="/project/{{ project.slug }}" class="flex items-center gap-2 px-3 py-2 rounded {% if request.path == '/project/' + project.slug %}bg-purple-100 text-purple-700 font-semibold{% else %}hover:bg-gray-100{% endif %}">
+                        {{ project.name }}
+                    </a>
+                    {% endfor %}
+                {% else %}
+                    <p class="text-sm text-gray-500 px-3 py-2">No projects yet</p>
+                {% endif %}
+            </nav>
+        </div>
+    </div>
+    <div class="px-6 pb-6">
+        <ul class="space-y-2 text-sm text-gray-500">
+            <li><a href="#" class="hover:text-purple-600">Clear conversations</a></li>
+            <li><a href="#" class="hover:text-purple-600">Light mode</a></li>
+            {% if is_authenticated %}
+            <li><a href="#" class="hover:text-purple-600">My account</a></li>
+            <li><a href="#" class="hover:text-purple-600">Community</a></li>
+            <li><a href="#" onclick="signOut()" class="hover:text-purple-600">Log out</a></li>
+            {% else %}
+            <li><a href="/signin" class="hover:text-purple-600">Sign in / Sign up</a></li>
+            {% endif %}
+        </ul>
+    </div>
+</aside>
+
+<!-- New Project Modal -->
+<div id="newProjectModal" class="fixed inset-0 bg-black bg-opacity-50 hidden items-center justify-center">
+    <div class="bg-white rounded-lg p-6 w-96">
+        <h2 class="text-xl font-bold mb-4">Create New Project</h2>
+        <form id="newProjectForm" class="space-y-4">
+            <div>
+                <label for="projectName" class="block text-sm font-medium text-gray-700">Project Name</label>
+                <input type="text" id="projectName" name="projectName" required
+                    class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500">
+            </div>
+            <div id="projectError" class="text-red-500 text-sm hidden"></div>
+            <div class="flex justify-end gap-2">
+                <button type="button" onclick="hideNewProjectModal()"
+                    class="px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100 rounded-md">
+                    Cancel
+                </button>
+                <button type="submit"
+                    class="px-4 py-2 text-sm font-medium text-white bg-blue-500 hover:bg-blue-600 rounded-md">
+                    Create Project
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+function showNewProjectModal() {
+    document.getElementById('newProjectModal').classList.remove('hidden');
+    document.getElementById('newProjectModal').classList.add('flex');
+}
+
+function hideNewProjectModal() {
+    document.getElementById('newProjectModal').classList.add('hidden');
+    document.getElementById('newProjectModal').classList.remove('flex');
+}
+
+document.getElementById('newProjectForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const projectName = document.getElementById('projectName').value;
+    const errorDiv = document.getElementById('projectError');
+
+    try {
+        const response = await fetch('/api/projects', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ name: projectName }),
+            credentials: 'same-origin'
+        });
+
+        const data = await response.json();
+        if (response.ok) {
+            window.location.reload();
+        } else {
+            errorDiv.textContent = data.error || 'Failed to create project';
+            errorDiv.classList.remove('hidden');
+        }
+    } catch (error) {
+        errorDiv.textContent = 'An error occurred. Please try again.';
+        errorDiv.classList.remove('hidden');
+    }
+});
+
+async function signOut() {
+    try {
+        const response = await fetch('/auth/signout', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            credentials: 'same-origin'
+        });
+        if (response.ok) {
+            window.location.href = '/signin';
+        }
+    } catch (error) {
+        console.error('Error signing out:', error);
+    }
+}
+</script> 

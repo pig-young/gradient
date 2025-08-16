@@ -1,0 +1,227 @@
+<div class="task-list-viewer p-12 min-h-screen flex flex-col">
+    <!-- Header Section -->
+    <div class="mb-8 w-full max-w-[800px] mx-auto">
+        <h1 id="taskListTitle" class="text-2xl font-bold text-gray-900 mb-2">Task List</h1>
+        <p id="taskListDescription" class="text-gray-600 mb-4">Manage your tasks and track progress</p>
+        <div class="flex items-center gap-4 text-sm text-gray-500">
+            <div class="flex items-center gap-2">
+                <span id="taskCount">0</span>
+                <span>tasks</span>
+            </div>
+            <div class="flex items-center gap-2">
+                <span id="totalHours">0</span>
+                <span>estimated hours</span>
+            </div>
+            <div class="flex items-center gap-2">
+                <span id="progressPercentage">0</span>
+                <span>% complete</span>
+            </div>
+        </div>
+        <!-- Progress Bar -->
+        <div class="w-full h-2 bg-gray-200 rounded-full mt-4">
+            <div id="progressBar" class="h-full bg-purple-500 rounded-full transition-all duration-300" style="width: 0%"></div>
+        </div>
+    </div>
+
+    <!-- Tasks Container -->
+    <div class="flex-1 w-full max-w-[800px] mx-auto overflow-y-auto">
+        <div id="taskListViewerContent" class="space-y-4">
+            <!-- Tasks will be rendered here -->
+        </div>
+    </div>
+
+    <!-- Navigation Buttons -->
+    <div class="w-full max-w-[800px] mx-auto py-6 px-0 flex gap-4 mt-8">
+        <button id="backButton" class="flex-1 text-lg px-6 py-4 bg-gray-200 text-gray-700 rounded-xl font-semibold hover:bg-gray-300 transition">
+            Back to Conversation
+        </button>
+    </div>
+</div>
+
+<style>
+.task-list-viewer {
+    box-sizing: border-box;
+}
+
+.task-card {
+    background: white;
+    border-radius: 1rem;
+    box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+    transition: all 0.2s ease;
+}
+
+.task-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+}
+
+.task-card.priority-low { border-left: 4px solid #10B981; }
+.task-card.priority-medium { border-left: 4px solid #F59E0B; }
+.task-card.priority-high { border-left: 4px solid #EF4444; }
+.task-card.priority-urgent { border-left: 4px solid #7C3AED; }
+
+.subtask-item {
+    background: #F9FAFB;
+    border-radius: 0.5rem;
+    transition: all 0.2s ease;
+}
+
+.subtask-item:hover {
+    background: #F3F4F6;
+}
+
+.status-badge {
+    padding: 0.25rem 0.75rem;
+    border-radius: 9999px;
+    font-size: 0.75rem;
+    font-weight: 600;
+}
+
+.status-todo { background: #E5E7EB; color: #374151; }
+.status-in_progress { background: #DBEAFE; color: #1E40AF; }
+.status-review { background: #FEF3C7; color: #92400E; }
+.status-done { background: #D1FAE5; color: #065F46; }
+
+.priority-badge {
+    padding: 0.25rem 0.75rem;
+    border-radius: 9999px;
+    font-size: 0.75rem;
+    font-weight: 600;
+}
+
+.priority-low { background: #D1FAE5; color: #065F46; }
+.priority-medium { background: #FEF3C7; color: #92400E; }
+.priority-high { background: #FEE2E2; color: #991B1B; }
+.priority-urgent { background: #EDE9FE; color: #5B21B6; }
+</style>
+
+<script>
+// Function to format date
+function formatDate(dateString) {
+    if (!dateString) return 'No due date';
+    const date = new Date(dateString);
+    return date.toLocaleDateString('en-US', {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric'
+    });
+}
+
+// Function to create a task card element
+function createTaskElement(task, index) {
+    const taskDiv = document.createElement('div');
+    taskDiv.className = `task-card p-6 priority-${task.priority}`;
+    
+    // Create subtasks HTML
+    const subtasksHtml = task.subtasks.map(subtask => `
+        <div class="subtask-item p-3 mb-2">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                    <input type="checkbox" 
+                           class="subtask-checkbox h-4 w-4 text-purple-600 rounded border-gray-300"
+                           ${subtask.status === 'done' ? 'checked' : ''}
+                           onchange="updateSubtaskStatus('${task.title}', '${subtask.title}', this.checked)">
+                    <span class="text-sm font-medium">${subtask.title}</span>
+                </div>
+                <span class="status-badge status-${subtask.status}">${subtask.status.replace('_', ' ')}</span>
+            </div>
+            ${subtask.description ? `<p class="text-sm text-gray-600 mt-1 ml-6">${subtask.description}</p>` : ''}
+        </div>
+    `).join('');
+
+    taskDiv.innerHTML = `
+        <div class="flex items-start justify-between mb-4">
+            <div>
+                <h3 class="text-lg font-semibold text-gray-900">${task.title}</h3>
+                <p class="text-sm text-gray-600 mt-1">${task.description}</p>
+            </div>
+            <div class="flex items-center gap-2">
+                <span class="priority-badge priority-${task.priority}">${task.priority}</span>
+                <span class="status-badge status-${task.status}">${task.status.replace('_', ' ')}</span>
+            </div>
+        </div>
+        ${task.tags.length > 0 ? `
+            <div class="flex flex-wrap gap-2 mb-4">
+                ${task.tags.map(tag => `
+                    <span class="px-2 py-1 bg-gray-100 text-gray-700 rounded-full text-xs">${tag}</span>
+                `).join('')}
+            </div>
+        ` : ''}
+        <div class="mb-4">
+            ${subtasksHtml}
+        </div>
+        <div class="flex items-center justify-between text-sm text-gray-500">
+            <div class="flex items-center gap-4">
+                ${task.due_date ? `
+                    <div class="flex items-center gap-1">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                        </svg>
+                        <span>${formatDate(task.due_date)}</span>
+                    </div>
+                ` : ''}
+                ${task.estimated_hours ? `
+                    <div class="flex items-center gap-1">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                        </svg>
+                        <span>${task.estimated_hours} hours</span>
+                    </div>
+                ` : ''}
+            </div>
+        </div>
+    `;
+    
+    return taskDiv;
+}
+
+// Function to update subtask status
+function updateSubtaskStatus(taskTitle, subtaskTitle, isChecked) {
+    // Here you would typically make an API call to update the status
+    console.log(`Updating subtask ${subtaskTitle} in task ${taskTitle} to ${isChecked ? 'done' : 'todo'}`);
+    // After successful update, you might want to refresh the task list
+}
+
+// Function to update the task list viewer
+function updateTaskListViewer(data) {
+    // Update static elements
+    const titleEl = document.getElementById('taskListTitle');
+    const descriptionEl = document.getElementById('taskListDescription');
+    const countEl = document.getElementById('taskCount');
+    const hoursEl = document.getElementById('totalHours');
+    const progressEl = document.getElementById('progressPercentage');
+    const progressBarEl = document.getElementById('progressBar');
+    
+    if (titleEl) titleEl.textContent = data.title || 'Task List';
+    if (descriptionEl) descriptionEl.textContent = data.description || 'Manage your tasks and track progress';
+    if (countEl) countEl.textContent = data.tasks ? data.tasks.length : 0;
+    if (hoursEl) hoursEl.textContent = data.total_estimated_hours || 0;
+    
+    // Calculate and update progress
+    const progress = data.get_progress_percentage ? data.get_progress_percentage() : 0;
+    if (progressEl) progressEl.textContent = Math.round(progress);
+    if (progressBarEl) progressBarEl.style.width = `${progress}%`;
+
+    // Update tasks
+    const contentEl = document.getElementById('taskListViewerContent');
+    if (contentEl && data && data.tasks) {
+        // Clear existing content
+        contentEl.innerHTML = '';
+        
+        // Add each task
+        data.tasks.forEach((task, index) => {
+            contentEl.appendChild(createTaskElement(task, index));
+        });
+    }
+
+    // Add event listener to back button
+    const backButton = document.getElementById('backButton');
+    if (backButton) {
+        backButton.onclick = () => {
+            window.showSpecialViewer("conversation", null);
+        };
+    }
+}
+
+window.updateTaskListViewer = updateTaskListViewer;
+</script>

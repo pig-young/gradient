@@ -1,0 +1,612 @@
+{% import 'components/conversation_view.html' as conversation_view %}
+{% import 'components/models/flash_card_viewer.html' as flash_card_view %}
+{% import 'components/models/quiz_viewer.html' as quiz_view %}
+{% import 'components/models/summary_viewer.html' as summary_view %}
+{% import 'components/models/task_list_viewer.html' as task_list_view %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Gradient - Project</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Manage your project tasks and assignments">
+    <meta name="keywords" content="project management, tasks, assignments, productivity">
+    <link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet">
+    <!-- Add marked library for markdown parsing -->
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <style>
+        .chat-container {
+            height: 100vh; /* Full viewport height */
+        }
+        .messages-area {
+            height: calc(100vh - 8rem); /* Full height minus prompt hints and input area */
+        }
+        .right-sidebar {
+            width: 4rem; /* Collapsed width */
+            transition: width 0.3s ease;
+            position: fixed;
+            right: 0;
+            top: 0;
+            bottom: 0;
+            z-index: 10;
+        }
+        .right-sidebar:hover {
+            width: 18rem; /* Expanded width (72 = 18rem) */
+        }
+        .right-sidebar-content {
+            width: 18rem; /* Full width of content */
+            opacity: 0;
+            transition: opacity 0.2s ease;
+            height: calc(100vh - 12rem); /* Account for icons at bottom */
+        }
+        .right-sidebar:hover .right-sidebar-content {
+            opacity: 1;
+        }
+        .sidebar-icon {
+            width: 100%;
+            height: 3rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: background-color 0.2s ease;
+            padding: 0 1rem;
+        }
+        .sidebar-icon:hover {
+            background-color: rgba(139, 92, 246, 0.1);
+        }
+        .sidebar-icon.active {
+            background-color: rgba(139, 92, 246, 0.2);
+        }
+        .sidebar-icon.active:hover {
+            background-color: rgba(139, 92, 246, 0.3);
+        }
+        .sidebar-section {
+            height: 100%;
+            overflow-y: auto;
+        }
+        .main-content {
+            margin-right: 4rem; /* Match collapsed sidebar width */
+        }
+        .right-sidebar-icons {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            background: white;
+            border-top: 1px solid #e5e7eb;
+        }
+        /* Add styles for markdown content */
+        .markdown-content {
+            line-height: 1.6;
+        }
+        .markdown-content p {
+            margin-bottom: 1em;
+        }
+        .markdown-content pre {
+            background-color: rgba(0, 0, 0, 0.05);
+            padding: 1em;
+            border-radius: 0.5em;
+            overflow-x: auto;
+            margin: 1em 0;
+        }
+        .markdown-content code {
+            background-color: rgba(0, 0, 0, 0.05);
+            padding: 0.2em 0.4em;
+            border-radius: 0.3em;
+            font-family: monospace;
+        }
+        .markdown-content ul, .markdown-content ol {
+            margin: 1em 0;
+            padding-left: 2em;
+        }
+        .markdown-content li {
+            margin: 0.5em 0;
+        }
+        .markdown-content blockquote {
+            border-left: 4px solid #e5e7eb;
+            padding-left: 1em;
+            margin: 1em 0;
+            color: #6b7280;
+        }
+        .markdown-content h1, .markdown-content h2, .markdown-content h3,
+        .markdown-content h4, .markdown-content h5, .markdown-content h6 {
+            margin: 1em 0 0.5em;
+            font-weight: 600;
+        }
+        .markdown-content table {
+            border-collapse: collapse;
+            width: 100%;
+            margin: 1em 0;
+        }
+        .markdown-content th, .markdown-content td {
+            border: 1px solid #e5e7eb;
+            padding: 0.5em;
+        }
+        .markdown-content th {
+            background-color: #f9fafb;
+        }
+        /* Add styles for special output viewers */
+        .special-viewer {
+            display: none;
+            height: 100vh;
+            overflow-y: auto;
+        }
+        .special-viewer.active {
+            display: block;
+        }
+        .back-button {
+            position: fixed;
+            top: 1rem;
+            left: 1rem;
+            z-index: 20;
+        }
+        .flash-card {
+            perspective: 1000px;
+            height: 300px;
+        }
+        .flash-card-inner {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            transition: transform 0.6s;
+            transform-style: preserve-3d;
+        }
+        .flash-card.flipped .flash-card-inner {
+            transform: rotateY(180deg);
+        }
+        .flash-card-front, .flash-card-back {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            backface-visibility: hidden;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 2rem;
+            border-radius: 1rem;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+        }
+        .flash-card-back {
+            transform: rotateY(180deg);
+        }
+        .quiz-question {
+            margin-bottom: 2rem;
+        }
+        .task-card {
+            border-left: 4px solid;
+        }
+        .task-card.priority-low { border-color: #10B981; }
+        .task-card.priority-medium { border-color: #F59E0B; }
+        .task-card.priority-high { border-color: #EF4444; }
+        .task-card.priority-urgent { border-color: #7C3AED; }
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen font-sans">
+    <div class="flex min-h-screen">
+        {% include "components/sidebar.html" %}
+        <!-- Main Content -->
+        <main class="flex-1 flex flex-col main-content">
+            <!-- Conversation View Container -->
+            <div id="conversationView" class="model-viewer" style="display:block;">
+                {{ conversation_view.conversation_view(project) }}
+            </div>
+            <!-- Flash Card Viewer -->
+            <div id="flashCardSetView" class="model-viewer" style="display:none;">
+                {% include "components/models/flash_card_viewer.html" %}
+            </div>
+            <!-- Quiz Viewer -->
+            <div id="quizView" class="model-viewer" style="display:none;">
+                {% include "components/models/quiz_viewer.html" %}
+            </div>
+            <!-- Summary Viewer -->
+            <div id="summaryView" class="model-viewer" style="display:none;">
+                {% include "components/models/summary_viewer.html" %}
+            </div>
+            <!-- Task List Viewer -->
+            <div id="taskListView" class="model-viewer" style="display:none;">
+                {% include "components/models/task_list_viewer.html" %}
+            </div>
+        </main>
+
+        <!-- Right Sidebar -->
+        <aside class="right-sidebar bg-white border-l flex flex-col">
+            <!-- Content Sections -->
+            <div class="right-sidebar-content flex-1 overflow-hidden">
+                <!-- Files Section -->
+                <div id="files-section" class="sidebar-section p-4">
+                    <h3 class="text-sm font-semibold text-gray-500 mb-4">Generated Files</h3>
+                    <div class="space-y-2">
+                        <div class="p-2 bg-gray-50 rounded">
+                            <p class="text-sm text-gray-600">No files generated yet</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Calendar Section -->
+                <div id="calendar-section" class="sidebar-section p-4 hidden">
+                    <h3 class="text-sm font-semibold text-gray-500 mb-4">Tasks & Assignments</h3>
+                    <div class="space-y-2">
+                        <div class="p-2 bg-gray-50 rounded">
+                            <p class="text-sm font-medium text-gray-700">Research Paper</p>
+                            <p class="text-xs text-gray-500">Due: Mar 15, 2024</p>
+                        </div>
+                        <div class="p-2 bg-gray-50 rounded">
+                            <p class="text-sm font-medium text-gray-700">Group Project</p>
+                            <p class="text-xs text-gray-500">Due: Mar 20, 2024</p>
+                        </div>
+                        <div class="p-2 bg-gray-50 rounded">
+                            <p class="text-sm font-medium text-gray-700">Final Exam</p>
+                            <p class="text-xs text-gray-500">Due: Apr 1, 2024</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Uploads Section -->
+                <div id="uploads-section" class="sidebar-section p-4 hidden">
+                    <h3 class="text-sm font-semibold text-gray-500 mb-4">Uploaded Files</h3>
+                    <div class="space-y-2" id="uploadedFilesList">
+                        <!-- Files will be loaded here dynamically -->
+                    </div>
+                    <div id="uploadError" class="hidden mt-2 p-2 bg-red-50 text-red-600 text-sm rounded"></div>
+                    <div id="uploadLoading" class="hidden mt-2 p-2 bg-blue-50 text-blue-600 text-sm rounded">
+                        <div class="flex items-center gap-2">
+                            <svg class="animate-spin h-4 w-4" viewBox="0 0 24 24">
+                                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" fill="none"></circle>
+                                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                            </svg>
+                            <span>Uploading...</span>
+                        </div>
+                    </div>
+                    <div class="mt-4">
+                        <button onclick="document.getElementById('fileInput').click()" class="w-full flex items-center justify-center gap-2 px-4 py-2 bg-gradient-to-r from-purple-500 to-pink-500 text-white rounded-lg hover:from-purple-600 hover:to-pink-600 transition">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                            </svg>
+                            Upload File
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Icons -->
+            <div class="right-sidebar-icons">
+                <div class="sidebar-icon" onclick="showSection('files')">
+                    <svg class="w-6 h-6 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+                </div>
+                <div class="sidebar-icon" onclick="showSection('calendar')">
+                    <svg class="w-6 h-6 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+                </div>
+                <div class="sidebar-icon" onclick="showSection('uploads')">
+                    <svg class="w-6 h-6 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+                </div>
+                <div class="sidebar-icon active" onclick="showConversationView()">
+                    <svg class="w-6 h-6 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+                </div>
+            </div>
+        </aside>
+    </div>
+
+    <script>
+        window.generatedSpecialOutputs = window.generatedSpecialOutputs || [];
+
+        // Function to show conversation view
+        function showConversationView() {
+            window.showSpecialViewer("conversation", null);
+            
+            // Update active state of sidebar icons
+            document.querySelectorAll('.sidebar-icon').forEach(icon => {
+                icon.classList.remove('active');
+            });
+            document.querySelector('.sidebar-icon:last-child').classList.add('active');
+        }
+
+        // Update showSection function to handle active states
+        function showSection(sectionName) {
+            // Hide all sections
+            document.getElementById('files-section').classList.add('hidden');
+            document.getElementById('calendar-section').classList.add('hidden');
+            document.getElementById('uploads-section').classList.add('hidden');
+            
+            // Show selected section
+            document.getElementById(`${sectionName}-section`).classList.remove('hidden');
+
+            // Update active state of sidebar icons
+            document.querySelectorAll('.sidebar-icon').forEach(icon => {
+                icon.classList.remove('active');
+            });
+            event.currentTarget.classList.add('active');
+
+            // Reload files if switching to uploads section
+            if (sectionName === 'uploads') {
+                loadProjectFiles();
+            }
+        }
+
+        // Function to format file size
+        function formatFileSize(bytes) {
+            if (bytes === 0) return '0 Bytes';
+            const k = 1024;
+            const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+            const i = Math.floor(Math.log(bytes) / Math.log(k));
+            return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+        }
+
+        // Function to get file icon based on type
+        function getFileIcon(type) {
+            const icons = {
+                'pdf': '<svg class="w-5 h-5 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+                'doc': '<svg class="w-5 h-5 text-blue-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+                'docx': '<svg class="w-5 h-5 text-blue-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+                'txt': '<svg class="w-5 h-5 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+                'default': '<svg class="w-5 h-5 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+            };
+            const extension = type.split('.').pop().toLowerCase();
+            return icons[extension] || icons['default'];
+        }
+
+        // Function to show loading state
+        function showLoading(show) {
+            const loadingEl = document.getElementById('uploadLoading');
+            loadingEl.classList.toggle('hidden', !show);
+        }
+
+        // Function to show error message
+        function showError(message) {
+            const errorEl = document.getElementById('uploadError');
+            errorEl.textContent = message;
+            errorEl.classList.remove('hidden');
+            setTimeout(() => {
+                errorEl.classList.add('hidden');
+            }, 5000);
+        }
+
+        // Function to create file element
+        function createFileElement(file) {
+            const div = document.createElement('div');
+            div.className = 'p-2 bg-gray-50 rounded hover:bg-gray-100 transition group';
+            div.dataset.fileId = file.id;
+            
+            const date = new Date(file.uploaded_at);
+            const formattedDate = date.toLocaleDateString('en-US', {
+                year: 'numeric',
+                month: 'short',
+                day: 'numeric'
+            });
+
+            div.innerHTML = `
+                <div class="flex items-start gap-2">
+                    <div class="flex-shrink-0">
+                        ${getFileIcon(file.filename)}
+                    </div>
+                    <div class="flex-1 min-w-0">
+                        <div class="flex items-center justify-between">
+                            <p class="text-sm font-medium text-gray-700 truncate">${file.filename}</p>
+                            <button onclick="deleteFile('${file.id}')" class="hidden group-hover:block p-1 text-gray-400 hover:text-red-500 transition">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                                </svg>
+                            </button>
+                        </div>
+                        <div class="flex items-center gap-2 text-xs text-gray-500">
+                            <span>${formatFileSize(file.size)}</span>
+                            <span>•</span>
+                            <span>${formattedDate}</span>
+                        </div>
+                    </div>
+                </div>
+            `;
+
+            // Add click handler for opening file
+            div.addEventListener('click', (e) => {
+                // Don't open if delete button was clicked
+                if (e.target.closest('button')) return;
+                
+                // Add file reference to input box
+                const input = document.getElementById('messageInput');
+                const currentValue = input.value.trim();
+                const fileReference = `@${file.filename}`;
+                
+                // If there's existing text, add a space before the reference
+                const prefix = currentValue ? ' ' : '';
+                input.value = currentValue + prefix + fileReference;
+                
+                // Focus the input
+                input.focus();
+            });
+
+            return div;
+        }
+
+        // Function to load project files
+        async function loadProjectFiles() {
+            const filesList = document.getElementById('uploadedFilesList');
+            filesList.innerHTML = `
+                <div class="p-2 bg-gray-50 rounded">
+                    <div class="flex items-center justify-center gap-2">
+                        <svg class="animate-spin h-4 w-4 text-gray-500" viewBox="0 0 24 24">
+                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" fill="none"></circle>
+                            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                        </svg>
+                        <span class="text-sm text-gray-500">Loading files...</span>
+                    </div>
+                </div>
+            `;
+
+            try {
+                const response = await fetch(`/api/projects/{{ project.id }}/files`, {
+                    credentials: 'same-origin'
+                });
+                const data = await response.json();
+                
+                if (data.success) {
+                    filesList.innerHTML = ''; // Clear loading state
+                    
+                    if (data.files.length === 0) {
+                        filesList.innerHTML = `
+                            <div class="p-2 bg-gray-50 rounded">
+                                <p class="text-sm text-gray-600">No files uploaded yet</p>
+                            </div>
+                        `;
+                    } else {
+                        data.files.forEach(file => {
+                            filesList.appendChild(createFileElement(file));
+                        });
+                    }
+                } else {
+                    showError(data.error || 'Failed to load files');
+                }
+            } catch (error) {
+                console.error('Error loading files:', error);
+                showError('Failed to load files. Please try again.');
+            }
+        }
+
+        // Function to delete file
+        async function deleteFile(fileId) {
+            if (!confirm('Are you sure you want to delete this file?')) return;
+
+            try {
+                const response = await fetch(`/api/files/${fileId}`, {
+                    method: 'DELETE',
+                    credentials: 'same-origin'
+                });
+                const data = await response.json();
+
+                if (data.success) {
+                    // Remove file element from DOM
+                    const fileElement = document.querySelector(`[data-file-id="${fileId}"]`);
+                    if (fileElement) {
+                        fileElement.remove();
+                    }
+                    
+                    // If no files left, show empty state
+                    const filesList = document.getElementById('uploadedFilesList');
+                    if (filesList.children.length === 0) {
+                        filesList.innerHTML = `
+                            <div class="p-2 bg-gray-50 rounded">
+                                <p class="text-sm text-gray-600">No files uploaded yet</p>
+                            </div>
+                        `;
+                    }
+                } else {
+                    showError(data.error || 'Failed to delete file');
+                }
+            } catch (error) {
+                console.error('Error deleting file:', error);
+                showError('Failed to delete file. Please try again.');
+            }
+        }
+
+        // Function to handle file upload
+        async function handleFileUpload(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            showLoading(true);
+            const formData = new FormData();
+            formData.append('file', file);
+            formData.append('project_id', '{{ project.id }}');
+
+            try {
+                const response = await fetch('/api/upload', {
+                    method: 'POST',
+                    body: formData,
+                    credentials: 'same-origin'
+                });
+                const data = await response.json();
+
+                if (data.success) {
+                    // Add the new file to the list
+                    const filesList = document.getElementById('uploadedFilesList');
+                    const emptyState = filesList.querySelector('.text-gray-600');
+                    if (emptyState) {
+                        filesList.innerHTML = '';
+                    }
+                    filesList.insertBefore(createFileElement(data.file), filesList.firstChild);
+                } else {
+                    showError(data.error || 'Failed to upload file');
+                }
+            } catch (error) {
+                console.error('Error uploading file:', error);
+                showError('Failed to upload file. Please try again.');
+            } finally {
+                showLoading(false);
+                // Reset the file input
+                event.target.value = '';
+            }
+        }
+
+        // Load files when the page loads and when switching to uploads section
+        document.addEventListener('DOMContentLoaded', function() {
+            loadProjectFiles();
+        });
+    </script>
+    <script type="module">
+        const conversationView = document.getElementById('conversationView');
+        const flashCardSetView = document.getElementById('flashCardSetView');
+        const quizView = document.getElementById('quizView');
+        const summaryView = document.getElementById('summaryView');
+        const taskListView = document.getElementById('taskListView');
+
+        window.showSpecialViewer = function(type, data) {
+            console.log(data);
+            console.log('showSpecialViewer', type, data);
+            switch (type) {
+                case 'Conversation':
+                case 'conversation':
+                    conversationView.style.display = 'block';
+                    flashCardSetView.style.display = 'none';
+                    quizView.style.display = 'none';
+                    summaryView.style.display = 'none';
+                    taskListView.style.display = 'none';
+                    break;
+                case 'FlashCardSet':
+                case 'flashcards':
+                    flashCardSetView.style.display = 'block';
+                    conversationView.style.display = 'none';
+                    quizView.style.display = 'none';
+                    summaryView.style.display = 'none';
+                    taskListView.style.display = 'none';
+                    window.updateFlashCardViewer(data);
+                    break;
+                case 'Quiz':
+                case 'quiz':
+                    quizView.style.display = 'block';
+                    conversationView.style.display = 'none';
+                    flashCardSetView.style.display = 'none';
+                    summaryView.style.display = 'none';
+                    taskListView.style.display = 'none';
+                    window.updateQuizViewer(data);
+                    break;
+                case 'Summary':
+                case 'summary':
+                    summaryView.style.display = 'block';
+                    conversationView.style.display = 'none';
+                    flashCardSetView.style.display = 'none';
+                    quizView.style.display = 'none';
+                    taskListView.style.display = 'none';
+                    window.updateSummaryViewer(data);
+                    break;
+                case 'TaskList':
+                case 'tasklist':
+                    taskListView.style.display = 'block';
+                    conversationView.style.display = 'none';
+                    flashCardSetView.style.display = 'none';
+                    quizView.style.display = 'none';
+                    summaryView.style.display = 'none';
+                    window.updateTaskListView(data);
+                    break;
+            }
+        }
+    </script>
+</body>
+</html> 

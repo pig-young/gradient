@@ -1,0 +1,419 @@
+<!-- Daily Calendar (Today) -->
+<style>
+.assignment-item {
+    background-color: var(--bg-color);
+    transition: background 0.2s;
+}
+.assignment-name {
+    color: var(--text-color);
+    transition: color 0.2s;
+}
+.assignment-checkbox:checked + .assignment-label {
+    text-decoration: line-through;
+    color: #a3a3a3 !important;
+    opacity: 0.6;
+}
+.assignment-label {
+    transition: color 0.2s, opacity 0.2s;
+}
+.project-label {
+    font-size: 0.75rem;
+    font-weight: 600;
+    display: inline-block;
+    padding: 2px 10px;
+    border-radius: 6px;
+    margin-top: 8px;
+    margin-bottom: 2px;
+    background: #f3f4f6;
+    color: #6366f1;
+    letter-spacing: 0.05em;
+}
+.hr-line {
+    border: none;
+    border-top: 1px solid #e5e7eb;
+    margin: 1.5rem 0;
+}
+.modal {
+    display: none;
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background-color: rgba(0, 0, 0, 0.5);
+    z-index: 1000;
+}
+.modal-content {
+    position: relative;
+    background-color: white;
+    margin: 15% auto;
+    padding: 20px;
+    width: 90%;
+    max-width: 500px;
+    border-radius: 8px;
+    box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+}
+.close {
+    position: absolute;
+    right: 20px;
+    top: 10px;
+    font-size: 24px;
+    cursor: pointer;
+}
+</style>
+
+<div class="flex flex-col w-full max-w-md bg-white rounded-lg shadow p-6">
+    <h2 class="text-3xl font-bold mb-1">Today <span class="text-gray-400 font-normal">{{ today.strftime('%d %b') if today else '' }}</span></h2>
+    <div class="flex-1 mt-6">
+        {% if items_today_by_project and items_today_by_project|length > 0 %}
+            {% for group in items_today_by_project %}
+                <div class="mb-6">
+                    <div class="flex items-center gap-2 mb-2">
+                        <span class="project-label" style="background: {{ group.project_label_color }}20; color: {{ group.project_label_color }};">
+                            {{ group.project_name|upper }}
+                        </span>
+                    </div>
+                    <ul class="space-y-4">
+                        {% for item in group['items'] %}
+                            {% if item.type == 'assignment' %}
+                            <li class="flex flex-col gap-1 p-0">
+                                <div class="flex items-center gap-3">
+                                    <input type="checkbox" id="cb-{{ item.id }}" class="assignment-checkbox h-5 w-5 rounded border-gray-300 focus:ring-2 focus:ring-purple-500" {% if item.completed %}checked{% endif %} data-assignment-id="{{ item.id }}" data-project-id="{{ group.project_id }}">
+                                    <label for="cb-{{ item.id }}" class="assignment-label font-medium text-lg assignment-name" style="color: {{ item.color }};">{{ item.name }}</label>
+                                    <span class="text-xs text-gray-500 ml-auto">Due: {{ item.due_date[11:16] }}</span>
+                                </div>
+                                {# Placeholder for subtasks #}
+                                {% if item.subtasks %}
+                                <ul class="ml-8 mt-1 space-y-1">
+                                    {% for subtask in item.subtasks %}
+                                    <li class="flex items-center gap-2">
+                                        <input type="checkbox" id="subcb-{{ item.id }}-{{ loop.index }}" class="assignment-checkbox h-4 w-4 rounded border-gray-300">
+                                        <label for="subcb-{{ item.id }}-{{ loop.index }}" class="assignment-label text-sm">{{ subtask }}</label>
+                                    </li>
+                                    {% endfor %}
+                                </ul>
+                                {% endif %}
+                            </li>
+                            {% elif item.type == 'activity' %}
+                            <li class="flex items-center justify-between p-3 rounded-lg assignment-item" style="--bg-color: {{ item.color }}20; --text-color: {{ item.color }};">
+                                <span class="font-medium assignment-name">{{ item.name }}</span>
+                                <span class="text-xs text-blue-500">{{ item.start_time[11:16] }} - {{ item.end_time[11:16] }}</span>
+                            </li>
+                            {% endif %}
+                        {% endfor %}
+                    </ul>
+                </div>
+                {% if not loop.last %}<hr class="hr-line">{% endif %}
+            {% endfor %}
+        {% else %}
+            <div class="text-gray-400 text-center py-8">No assignments due today.</div>
+        {% endif %}
+    </div>
+    <button class="mt-6 w-full bg-gradient-to-r from-purple-500 to-pink-500 text-white py-2 rounded-lg font-semibold hover:from-purple-600 hover:to-pink-600 transition" onclick="openAssignmentModal()">
+        + Add Assignment
+    </button>
+    <button class="mt-2 w-full bg-gradient-to-r from-blue-500 to-cyan-500 text-white py-2 rounded-lg font-semibold hover:from-blue-600 hover:to-cyan-600 transition" onclick="openActivityModal()">
+        + Add Activity
+    </button>
+</div>
+
+<!-- Assignment Creation Modal -->
+<div id="assignmentModal" class="modal">
+    <div class="modal-content">
+        <span class="close" onclick="closeAssignmentModal()">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+        </span>
+        <h2 class="text-xl font-bold mb-4">Create New Assignment</h2>
+        <form id="assignmentForm" class="space-y-4">
+            <div>
+                <label for="assignmentName" class="block text-sm font-medium text-gray-700">Name</label>
+                <input type="text" id="assignmentName" name="name" required
+                    class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-purple-500 focus:ring-purple-500">
+            </div>
+            <div>
+                <label for="assignmentDueDate" class="block text-sm font-medium text-gray-700">Due Date</label>
+                <input type="datetime-local" id="assignmentDueDate" name="due_date" required
+                    class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-purple-500 focus:ring-purple-500">
+            </div>
+            <div>
+                <label for="assignmentProject" class="block text-sm font-medium text-gray-700">Project</label>
+                <select id="assignmentProject" name="project_id" required
+                    class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-purple-500 focus:ring-purple-500">
+                    <option value="" disabled selected>Select a project</option>
+                    {% for proj in user_projects %}
+                        <option value="{{ proj.id }}" data-color="{{ proj.color }}">{{ proj.name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div id="assignmentError" class="text-red-500 text-sm hidden"></div>
+            <button type="submit"
+                class="w-full bg-gradient-to-r from-purple-500 to-pink-500 text-white py-2 px-4 rounded-md hover:from-purple-600 hover:to-pink-600 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:ring-offset-2">
+                Create Assignment
+            </button>
+        </form>
+    </div>
+</div>
+
+<!-- Activity Creation Modal -->
+<div id="activityModal" class="modal">
+    <div class="modal-content">
+        <span class="close" onclick="closeActivityModal()">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+        </span>
+        <h2 class="text-xl font-bold mb-4">Create New Activity</h2>
+        <form id="activityForm" class="space-y-4">
+            <div>
+                <label for="activityName" class="block text-sm font-medium text-gray-700">Name</label>
+                <input type="text" id="activityName" name="name" required
+                    class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500">
+            </div>
+            <div>
+                <label for="activityProject" class="block text-sm font-medium text-gray-700">Project</label>
+                <select id="activityProject" name="project_id" required
+                    class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500">
+                    <option value="" disabled selected>Select a project</option>
+                    {% for proj in user_projects %}
+                        <option value="{{ proj.id }}" data-color="{{ proj.color }}">{{ proj.name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div>
+                <label for="activityStartTime" class="block text-sm font-medium text-gray-700">Start Time</label>
+                <input type="datetime-local" id="activityStartTime" name="start_time" required
+                    class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500">
+            </div>
+            <div>
+                <label for="activityEndTime" class="block text-sm font-medium text-gray-700">End Time</label>
+                <input type="datetime-local" id="activityEndTime" name="end_time" required
+                    class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500">
+            </div>
+            <div id="activityError" class="text-red-500 text-sm hidden"></div>
+            <button type="submit"
+                class="w-full bg-gradient-to-r from-blue-500 to-cyan-500 text-white py-2 px-4 rounded-md hover:from-blue-600 hover:to-cyan-600 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2">
+                Create Activity
+            </button>
+        </form>
+    </div>
+</div>
+
+<script>
+function openAssignmentModal() {
+    document.getElementById('assignmentModal').style.display = 'block';
+}
+
+function closeAssignmentModal() {
+    document.getElementById('assignmentModal').style.display = 'none';
+}
+
+function openActivityModal() {
+    document.getElementById('activityModal').style.display = 'block';
+}
+
+function closeActivityModal() {
+    document.getElementById('activityModal').style.display = 'none';
+}
+
+document.getElementById('assignmentForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errorDiv = document.getElementById('assignmentError');
+    
+    // Get selected project and color
+    const projectSelect = document.getElementById('assignmentProject');
+    const selectedOption = projectSelect.options[projectSelect.selectedIndex];
+    const projectId = projectSelect.value;
+    const projectColor = selectedOption.getAttribute('data-color') || '#6366f1';
+    
+    if (!projectId) {
+        errorDiv.textContent = 'Please select a project.';
+        errorDiv.classList.remove('hidden');
+        return;
+    }
+    
+    try {
+        const response = await fetch('/api/assignments', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+                project_id: projectId,
+                name: document.getElementById('assignmentName').value,
+                due_date: document.getElementById('assignmentDueDate').value,
+                color: projectColor
+            })
+        });
+
+        const data = await response.json();
+        if (response.ok) {
+            // Add the new assignment to the list
+            const assignmentsList = document.querySelector('.space-y-4');
+            const noAssignmentsMessage = document.querySelector('.text-gray-400.text-center');
+            
+            // Remove "No assignments" message if it exists
+            if (noAssignmentsMessage) {
+                noAssignmentsMessage.remove();
+            }
+            
+            // Create new assignment element
+            const newAssignment = document.createElement('li');
+            newAssignment.className = 'flex items-center justify-between p-3 rounded-lg assignment-item';
+            newAssignment.style.setProperty('--bg-color', `${data.assignment.color}20`);
+            newAssignment.style.setProperty('--text-color', data.assignment.color);
+            
+            // Format the due date
+            const dueDate = new Date(data.assignment.due_date);
+            const formattedTime = dueDate.toLocaleTimeString('en-US', { 
+                hour: '2-digit', 
+                minute: '2-digit',
+                hour12: false 
+            });
+            
+            newAssignment.innerHTML = `
+                <span class="font-medium assignment-name">${data.assignment.name}</span>
+                <span class="text-xs text-gray-500">Due: ${formattedTime}</span>
+            `;
+            
+            // Add to the list
+            if (assignmentsList) {
+                assignmentsList.appendChild(newAssignment);
+            } else {
+                // Create new list if it doesn't exist
+                const newList = document.createElement('ul');
+                newList.className = 'space-y-4';
+                newList.appendChild(newAssignment);
+                document.querySelector('.flex-1').appendChild(newList);
+            }
+            
+            // Close modal and reset form
+            closeAssignmentModal();
+            document.getElementById('assignmentForm').reset();
+            errorDiv.classList.add('hidden');
+
+            // Fetch and update the project dropdown
+            updateProjectDropdown();
+
+            // Add JS to handle checkbox toggle and update backend
+            setupAssignmentCheckboxes();
+        } else {
+            errorDiv.textContent = data.error || 'Failed to create assignment';
+            errorDiv.classList.remove('hidden');
+        }
+    } catch (error) {
+        errorDiv.textContent = 'An error occurred. Please try again.';
+        errorDiv.classList.remove('hidden');
+    }
+});
+
+// Close modal when clicking outside
+window.onclick = function(event) {
+    const modal = document.getElementById('assignmentModal');
+    if (event.target == modal) {
+        closeAssignmentModal();
+    }
+}
+
+// Add this function to update the project dropdown
+async function updateProjectDropdown() {
+    const projectSelect = document.getElementById('assignmentProject');
+    if (!projectSelect) return;
+    try {
+        const res = await fetch('/api/user_projects');
+        const data = await res.json();
+        if (data.projects) {
+            // Save current selection
+            const prevValue = projectSelect.value;
+            // Remove all options except the first (placeholder)
+            while (projectSelect.options.length > 1) {
+                projectSelect.remove(1);
+            }
+            // Add new options
+            data.projects.forEach(proj => {
+                const opt = document.createElement('option');
+                opt.value = proj.id;
+                opt.textContent = proj.name;
+                opt.setAttribute('data-color', proj.color);
+                projectSelect.appendChild(opt);
+            });
+            // Restore previous selection if still present
+            for (let i = 0; i < projectSelect.options.length; i++) {
+                if (projectSelect.options[i].value === prevValue) {
+                    projectSelect.selectedIndex = i;
+                    break;
+                }
+            }
+        }
+    } catch (e) {
+        // Optionally handle error
+    }
+}
+
+// Add JS to handle checkbox toggle and update backend
+function setupAssignmentCheckboxes() {
+    document.querySelectorAll('.assignment-checkbox').forEach(cb => {
+        cb.addEventListener('change', async function() {
+            const assignmentId = this.getAttribute('data-assignment-id');
+            const projectId = this.getAttribute('data-project-id');
+            if (!assignmentId || !projectId) return;
+            try {
+                await fetch(`/api/assignments/${assignmentId}/completed`, {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        project_id: projectId,
+                        completed: this.checked
+                    })
+                });
+            } catch (e) {}
+        });
+    });
+}
+
+// Call on page load and after assignment creation
+setupAssignmentCheckboxes();
+
+document.getElementById('activityForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errorDiv = document.getElementById('activityError');
+    const projectSelect = document.getElementById('activityProject');
+    const selectedOption = projectSelect.options[projectSelect.selectedIndex];
+    const projectId = projectSelect.value;
+    const projectColor = selectedOption.getAttribute('data-color') || '#06b6d4';
+    if (!projectId) {
+        errorDiv.textContent = 'Please select a project.';
+        errorDiv.classList.remove('hidden');
+        return;
+    }
+    try {
+        const response = await fetch('/api/activities', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+                project_id: projectId,
+                name: document.getElementById('activityName').value,
+                start_time: document.getElementById('activityStartTime').value,
+                end_time: document.getElementById('activityEndTime').value,
+                color: projectColor
+            })
+        });
+        const data = await response.json();
+        if (response.ok) {
+            closeActivityModal();
+            document.getElementById('activityForm').reset();
+            errorDiv.classList.add('hidden');
+            // Optionally: update UI to show new activity immediately
+        } else {
+            errorDiv.textContent = data.error || 'Failed to create activity';
+            errorDiv.classList.remove('hidden');
+        }
+    } catch (error) {
+        errorDiv.textContent = 'An error occurred. Please try again.';
+        errorDiv.classList.remove('hidden');
+    }
+});
+</script> 

@@ -1,0 +1,394 @@
+{% macro conversation_view(project) %}
+<div class="chat-container flex flex-col flex-1">
+    <!-- Chat Messages Area -->
+    <div class="messages-area overflow-y-auto px-16 py-6">
+        <div class="w-full space-y-4" id="messageContainer">
+            <!-- Messages will be dynamically inserted here -->
+        </div>
+        <!-- Loading Indicator -->
+        <div id="loadingIndicator" class="hidden flex items-start py-2">
+            <div class="flex-shrink-0 w-8 h-8 rounded-full bg-purple-500 flex items-center justify-center text-white font-bold">
+                AI
+            </div>
+            <div class="ml-4 bg-white rounded-lg p-4 shadow-sm">
+                <div class="flex space-x-2">
+                    <div class="w-2 h-2 bg-purple-500 rounded-full animate-bounce"></div>
+                    <div class="w-2 h-2 bg-purple-500 rounded-full animate-bounce" style="animation-delay: 0.2s"></div>
+                    <div class="w-2 h-2 bg-purple-500 rounded-full animate-bounce" style="animation-delay: 0.4s"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <!-- Prompt Hints -->
+    <div class="px-16 py-2 bg-gray-50 border-t">
+        <div class="w-full">
+            <div class="flex flex-wrap gap-2">
+                <span class="text-sm text-gray-500">Prompt Hints:</span>
+                <button onclick="appendHint('#summary')" class="text-sm px-3 py-1 bg-gray-100 rounded-full text-gray-600 hover:bg-gray-200 transition">#summary</button>
+                <button onclick="appendHint('#tasklist')" class="text-sm px-3 py-1 bg-gray-100 rounded-full text-gray-600 hover:bg-gray-200 transition">#tasklist</button>
+                <button onclick="appendHint('#quiz')" class="text-sm px-3 py-1 bg-gray-100 rounded-full text-gray-600 hover:bg-gray-200 transition">#quiz</button>
+                <button onclick="appendHint('#flashcards')" class="text-sm px-3 py-1 bg-gray-100 rounded-full text-gray-600 hover:bg-gray-200 transition">#flashcards</button>
+            </div>
+        </div>
+    </div>
+    <!-- Chat Input (bottom bar) -->
+    <div class="border-t bg-white px-16 py-4">
+        <div class="w-full flex items-center gap-2">
+            <button class="p-2 text-gray-500 hover:text-gray-700 transition" onclick="document.getElementById('fileInput').click()">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+            </button>
+            <input type="file" id="fileInput" class="hidden" onchange="handleFileUpload(event)">
+            <input type="text" id="messageInput" class="flex-1 px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500" placeholder="Type message or Upload your file">
+            <button onclick="sendMessage()" class="bg-gradient-to-r from-purple-500 to-pink-500 text-white px-4 py-2 rounded-lg hover:from-purple-600 hover:to-pink-600 transition">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+            </button>
+        </div>
+    </div>
+</div>
+
+<script>
+// At the top of your script, initialize the array
+window.generatedSpecialOutputs = window.generatedSpecialOutputs || [];
+
+function parseInitialSpecialOutputs() {
+    const historyScript = document.getElementById('initialMessageHistory');
+    if (!historyScript) return;
+    let messages = [];
+    try {
+        messages = JSON.parse(historyScript.textContent);
+    } catch (e) {
+        console.error("Error parsing initial message history:", e);
+        return;
+    }
+    messages.forEach(msg => {
+        if (!msg.is_from_user && msg.prompt_hints && msg.prompt_hints.length > 0) {
+            const hintType = msg.prompt_hints[0];
+            let type = hintType.replace('#', '');
+
+            let specialData = null;
+            try {
+                specialData = msg.special_output?.data || JSON.parse(msg.text);
+            } catch (e) {
+                specialData = { raw: msg.text };
+                 console.warn("Could not parse special data from message text for hint:", hintType, msg.text);
+            }
+            const title = specialData.title || type;
+            const alreadyExists = window.generatedSpecialOutputs.some(
+                f => f.type === type && f.title === title
+            );
+            if (!alreadyExists) {
+                window.generatedSpecialOutputs.push({
+                    type,
+                    title,
+                    data: specialData
+                });
+                // addToGeneratedFiles is defined below and attempts to modify #files-section in project.html
+                addToGeneratedFiles(type, specialData);
+            }
+        }
+    });
+}
+
+function scrollToBottom() {
+    const messageContainer = document.getElementById('messageContainer');
+    if (messageContainer) {
+        messageContainer.scrollTop = messageContainer.scrollHeight;
+    }
+}
+
+document.addEventListener('DOMContentLoaded', function() {
+    const messageContainer = document.getElementById('messageContainer');
+    if (messageContainer) {
+        const observer = new MutationObserver(function(mutations) {
+            scrollToBottom();
+        });
+        observer.observe(messageContainer, {
+            childList: true,
+            subtree: true
+        });
+        setTimeout(scrollToBottom, 100); // Initial scroll
+    }
+    
+    // Ensure marked is available before trying to use it
+    if (typeof marked === 'undefined') {
+        console.error("marked.js is not loaded. Markdown rendering will not work.");
+        return;
+    }
+
+    parseInitialSpecialOutputs();
+    loadConversation();
+
+    // Render existing messages that might be hardcoded or from initial server render within messageContainer
+    const messages = document.querySelectorAll('#messageContainer [data-content]');
+    messages.forEach(messageElement => {
+        const content = messageElement.getAttribute('data-content');
+        // Ensure the element itself is the target for renderMarkdown if it's the content holder
+        if (content && messageElement.id) { 
+            renderMarkdown(messageElement.id, content);
+        }
+    });
+});
+
+function appendHint(hint) {
+    const input = document.getElementById('messageInput');
+    if (input) {
+        const currentValue = input.value.trim();
+        const prefix = currentValue ? ' ' : '';
+        input.value = currentValue + prefix + hint;
+        input.focus();
+    }
+}
+
+function renderMarkdown(elementId, content) {
+    const element = document.getElementById(elementId);
+    if (element && typeof marked !== 'undefined') {
+        element.innerHTML = marked.parse(content, {
+            breaks: true,
+            gfm: true,
+            headerIds: false,
+            mangle: false,
+            sanitize: false 
+        });
+    } else if (typeof marked === 'undefined') {
+        console.error("marked.js is not loaded. Cannot render markdown for elementId:", elementId);
+        if (element) element.textContent = content; // Fallback to text
+    }
+}
+
+function renderMessage(message) {
+    const messageContainer = document.getElementById('messageContainer');
+    if (!messageContainer) return;
+
+    const messageDiv = document.createElement('div');
+    messageDiv.classList.add('py-2'); // Add some spacing between messages
+
+    if (message.is_from_user) {
+        messageDiv.className = 'flex items-start justify-end py-2';
+        const userMessageId = 'user-message-' + (message.id || Date.now()); // Fallback ID
+        messageDiv.innerHTML = `
+            <div class="mr-4 bg-gradient-to-r from-purple-500 to-pink-500 rounded-lg p-4 shadow-sm max-w-[80%]">
+                <div class="markdown-content text-white" id="${userMessageId}" data-content="${message.text.replace(/"/g, '&quot;')}"></div>
+            </div>
+            <div class="flex-shrink-0 w-8 h-8 rounded-full bg-gradient-to-r from-purple-500 to-pink-500 flex items-center justify-center text-white font-bold">
+                U
+            </div>
+        `;
+        messageContainer.appendChild(messageDiv);
+        renderMarkdown(userMessageId, message.text);
+    } else {
+        messageDiv.className = 'flex items-start py-2';
+        const aiMessageId = 'ai-message-' + (message.id || Date.now()); // Fallback ID
+        const hasPromptHints = message.prompt_hints && message.prompt_hints.length > 0;
+        let messageContentHTML = '';
+
+        if (hasPromptHints) {
+            const hintType = message.prompt_hints[0];
+            let type = '';
+            if (hintType === '#flashcards') type = 'FlashCardSet';
+            else if (hintType === '#quiz') type = 'Quiz';
+            else if (hintType === '#tasklist') type = 'TaskList';
+            else if (hintType === '#summary') type = 'Summary';
+            else type = hintType.replace(/^#/, ''); // Remove # only from the beginning
+
+            let specialData = null;
+            try {
+                specialData = message.special_output?.data || JSON.parse(message.text);
+            } catch (e) {
+                specialData = { raw: message.text, title: 'Content' }; // Basic fallback
+                console.warn("Could not parse special data for AI message, using raw text. Hint:", hintType, message.text);
+            }
+            
+            const title = specialData.title || type || 'Generated Content';
+            const encodedData = encodeURIComponent(JSON.stringify(specialData));
+            
+            // Ensure showSpecialViewer is available (it's in project.html's module script)
+            messageContentHTML = `
+                <div class="flex flex-col items-center gap-4 py-2">
+                    <div class="flex items-center gap-2">
+                        <span class="px-2 py-1 text-xs font-semibold rounded-full bg-purple-100 text-purple-800">
+                            ${hintType}
+                        </span>
+                    </div>
+                    <button onclick='window.showSpecialViewer("${type}", JSON.parse(decodeURIComponent("${encodedData}")))'
+                            class="px-6 py-3 bg-purple-100 text-purple-700 rounded-lg hover:bg-purple-200 transition flex items-center gap-2">
+                        ${getSpecialOutputIcon(type)}
+                        <span>View ${title}</span>
+                    </button>
+                </div>
+            `;
+            addToGeneratedFiles(type, specialData); // This function is defined below
+        } else {
+            // Regular markdown message
+            messageContentHTML = `<div class="markdown-content text-gray-800" id="${aiMessageId}" data-content="${message.text.replace(/"/g, '&quot;')}"></div>`;
+        }
+        
+        messageDiv.innerHTML = `
+            <div class="flex-shrink-0 w-8 h-8 rounded-full bg-purple-500 flex items-center justify-center text-white font-bold">
+                AI
+            </div>
+            <div class="ml-4 bg-white rounded-lg p-4 shadow-sm max-w-[80%] min-h-[60px] flex items-center">
+                ${messageContentHTML}
+            </div>
+        `;
+        messageContainer.appendChild(messageDiv);
+        if (!hasPromptHints) {
+            renderMarkdown(aiMessageId, message.text);
+        }
+    }
+    scrollToBottom(); // Scroll after adding a new message
+}
+
+async function loadConversation() {
+    try {
+        // {{ project.id }} should be available if this template is rendered by Flask with project context
+        const response = await fetch(`/api/projects/{{ project.id }}/conversation`);
+        const data = await response.json();
+        if (data.success) {
+            const messageContainer = document.getElementById('messageContainer');
+            if (messageContainer) {
+                messageContainer.innerHTML = ''; // Clear existing messages
+                if (data.conversation && data.conversation.messages) {
+                    data.conversation.messages.forEach(message => {
+                        renderMessage(message);
+                    });
+                }
+                scrollToBottom();
+            }
+        } else {
+            console.error('Failed to load conversation:', data.error);
+        }
+    } catch (error) {
+        console.error('Error loading conversation:', error);
+    }
+}
+
+function sendMessage() {
+    const input = document.getElementById('messageInput');
+    if (!input) return;
+    const text = input.value.trim();
+    if (!text) return;
+
+    const fileReferences = [];
+    const fileRefRegex = /@([^\s]+)/g;
+    let match;
+    while ((match = fileRefRegex.exec(text)) !== null) {
+        fileReferences.push(match[1]);
+    }
+
+    // Show loading indicator
+    const loadingIndicator = document.getElementById('loadingIndicator');
+    if (loadingIndicator) {
+        loadingIndicator.classList.remove('hidden');
+        scrollToBottom();
+    }
+
+    fetch('/api/messages', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            project_id: '{{ project.id }}', // Ensure project.id is available
+            text: text,
+            file_references: fileReferences
+        })
+    })
+    .then(response => response.json())
+    .then(data => {
+        // Hide loading indicator
+        if (loadingIndicator) {
+            loadingIndicator.classList.add('hidden');
+        }
+
+        if (data.success && data.user_message) {
+            renderMessage(data.user_message);
+            if (data.ai_messages && Array.isArray(data.ai_messages)) {
+                data.ai_messages.forEach(aiMsg => {
+                    renderMessage(aiMsg);
+                });
+            }
+            input.value = '';
+            // scrollToBottom is called by renderMessage
+        } else {
+            console.error('Failed to send message:', data.error || 'Unknown error');
+        }
+    })
+    .catch(error => {
+        // Hide loading indicator on error
+        if (loadingIndicator) {
+            loadingIndicator.classList.add('hidden');
+        }
+        console.error('Error sending message:', error);
+    });
+}
+
+// Event listener for Enter key in message input
+const messageInputElement = document.getElementById('messageInput');
+if (messageInputElement) {
+    messageInputElement.addEventListener('keypress', function(e) {
+        if (e.key === 'Enter' && !e.shiftKey) { // Send on Enter, not Shift+Enter
+            e.preventDefault(); // Prevent default Enter behavior (newline)
+            sendMessage();
+        }
+    });
+}
+
+// --- Functions related to sidebar/global state (might not fully work if #files-section is not in this component scope) ---
+function addToGeneratedFiles(type, data) {
+    const filesSectionContainer = window.parent.document.getElementById('files-section'); // Try to access parent
+    if (filesSectionContainer) {
+        const filesList = filesSectionContainer.querySelector('.space-y-2');
+        const noFilesMessage = filesList ? filesList.querySelector('p.text-gray-600') : null;
+        if (noFilesMessage && noFilesMessage.textContent.includes("No files generated yet")) {
+            filesList.innerHTML = ''; // Clear "No files" message
+        }
+
+        if (filesList) {
+            const fileElement = document.createElement('div');
+            fileElement.className = 'p-2 bg-gray-50 rounded hover:bg-gray-100 transition cursor-pointer';
+            fileElement.onclick = () => {
+                // window.showSpecialViewer is in project.html module script
+                if (window.showSpecialViewer) {
+                     window.showSpecialViewer(type, data);
+                } else {
+                    console.error("showSpecialViewer is not available globally.");
+                }
+                // window.handleFlashCardClick might be similarly global or part of project.html
+                if (type === 'FlashCardSet' && data.cards && data.cards.length > 0 && typeof window.handleFlashCardClick === 'function') {
+                    window.handleFlashCardClick(data.cards[0].front);
+                }
+            };
+            
+            const icon = getSpecialOutputIcon(type); // Defined below
+            const title = data.title || type;
+            fileElement.innerHTML = `
+                <div class="flex items-center gap-2">
+                    ${icon}
+                    <div>
+                        <p class="text-sm font-medium text-gray-700">${title}</p>
+                        <p class="text-xs text-gray-500">${type}</p>
+                    </div>
+                </div>
+                `;
+            filesList.appendChild(fileElement);
+        }
+    } else {
+        // console.warn('#files-section not found in parent. addToGeneratedFiles will not update the sidebar.');
+        // This is expected if conversation_view is used in a context without that specific sidebar structure.
+    }
+}
+
+function getSpecialOutputIcon(type) {
+    const icons = {
+        'FlashCardSet': '<svg class="w-5 h-5 text-purple-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+        'Quiz': '<svg class="w-5 h-5 text-blue-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+        'TaskList': '<svg class="w-5 h-5 text-green-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+        'Summary': '<svg class="w-5 h-5 text-yellow-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>'
+    };
+    return icons[type] || '<svg class="w-5 h-5 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 8h10M7 12h4m1 8l-4-4H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-3l-4 4z"></path></svg>'; // Default generic icon
+}
+
+</script>
+{% endmacro %} 

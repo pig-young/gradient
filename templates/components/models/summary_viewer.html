@@ -1,0 +1,148 @@
+<div class="summary-viewer p-12 min-h-screen">
+    <!-- Header Section -->
+    <div class="max-w-3xl mx-auto mb-12">
+        <h1 id="summaryTitle" class="text-3xl font-bold text-gray-900 mb-4"></h1>
+        <div class="flex items-center gap-4 text-sm text-gray-600 mb-6">
+            <span id="readingTime" class="flex items-center gap-1">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                </svg>
+                <span id="readingTimeValue">0 min read</span>
+            </span>
+            <div id="tags" class="flex flex-wrap gap-2"></div>
+        </div>
+        <div id="overview" class="text-lg text-gray-700 leading-relaxed"></div>
+    </div>
+
+    <!-- Main Takeaways Section -->
+    <div id="mainTakeaways" class="max-w-3xl mx-auto mb-12 bg-purple-50 rounded-xl p-6">
+        <h2 class="text-xl font-semibold text-purple-900 mb-4">Main Takeaways</h2>
+        <ul id="takeawaysList" class="space-y-3"></ul>
+    </div>
+
+    <!-- Sections -->
+    <div id="sections" class="max-w-3xl mx-auto space-y-12"></div>
+</div>
+
+<style>
+.summary-viewer {
+    background: white;
+}
+
+.section {
+    border-bottom: 1px solid #e5e7eb;
+    padding-bottom: 2rem;
+}
+
+.section:last-child {
+    border-bottom: none;
+}
+
+.key-point {
+    background: #f9fafb;
+    border-left: 4px solid #8b5cf6;
+    padding: 1rem;
+    margin: 1rem 0;
+    border-radius: 0.375rem;
+}
+
+.key-point-importance {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    font-size: 0.875rem;
+    color: #6b7280;
+    margin-bottom: 0.5rem;
+}
+
+.related-topics {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-top: 0.75rem;
+}
+
+.related-topic {
+    background: #f3f4f6;
+    padding: 0.25rem 0.75rem;
+    border-radius: 9999px;
+    font-size: 0.875rem;
+    color: #4b5563;
+}
+
+.tag {
+    background: #f3f4f6;
+    padding: 0.25rem 0.75rem;
+    border-radius: 9999px;
+    font-size: 0.875rem;
+    color: #4b5563;
+}
+</style>
+
+<script>
+function createStarRating(importance) {
+    return '★'.repeat(importance) + '☆'.repeat(5 - importance);
+}
+
+function updateSummaryViewer(data) {
+    // Update title and reading time
+    const titleEl = document.getElementById('summaryTitle');
+    const readingTimeEl = document.getElementById('readingTimeValue');
+    const overviewEl = document.getElementById('overview');
+    const tagsEl = document.getElementById('tags');
+    
+    if (titleEl) titleEl.textContent = data.title || 'Summary';
+    if (readingTimeEl) readingTimeEl.textContent = `${data.reading_time_minutes || 0} min read`;
+    if (overviewEl) overviewEl.textContent = data.overview || '';
+    
+    // Update tags
+    if (tagsEl && data.tags) {
+        tagsEl.innerHTML = data.tags.map(tag => 
+            `<span class="tag">${tag}</span>`
+        ).join('');
+    }
+
+    // Update main takeaways
+    const takeawaysList = document.getElementById('takeawaysList');
+    if (takeawaysList && data.main_takeaways) {
+        takeawaysList.innerHTML = data.main_takeaways.map(takeaway =>
+            `<li class="flex items-start gap-2">
+                <span class="text-purple-500 mt-1">•</span>
+                <span>${takeaway}</span>
+            </li>`
+        ).join('');
+    }
+
+    // Update sections
+    const sectionsEl = document.getElementById('sections');
+    if (sectionsEl && data.sections) {
+        sectionsEl.innerHTML = data.sections.map(section => `
+            <div class="section">
+                <h2 class="text-2xl font-bold text-gray-900 mb-4">${section.title}</h2>
+                <div class="text-gray-700 leading-relaxed mb-6">${section.content}</div>
+                ${section.key_points.length > 0 ? `
+                    <div class="key-points">
+                        ${section.key_points.map(point => `
+                            <div class="key-point">
+                                <div class="key-point-importance">
+                                    ${createStarRating(point.importance)}
+                                </div>
+                                <div class="key-point-text">${point.text}</div>
+                                ${point.related_topics.length > 0 ? `
+                                    <div class="related-topics">
+                                        ${point.related_topics.map(topic => 
+                                            `<span class="related-topic">${topic}</span>`
+                                        ).join('')}
+                                    </div>
+                                ` : ''}
+                            </div>
+                        `).join('')}
+                    </div>
+                ` : ''}
+            </div>
+        `).join('');
+    }
+}
+
+window.updateSummaryViewer = updateSummaryViewer;
+</script>
